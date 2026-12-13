@@ -8,16 +8,9 @@
 
 <img width="2160" height="2514" alt="1789095167519" src="https://github.com/user-attachments/assets/4a7dc58b-3cd7-4618-875f-7930af2dba75" />
 
-## 🗄️ 데이터베이스 설계 (ERD)
-
-### 1. 핵심 ERD — 테이블 관계도
-[./Animal_Fighter_ERD/Animal_Fighter_ERD_1.png]
-
-### 2. 아이템 ERD — 종류와 획득 기록
-[./Animal_Fighter_ERD/Animal_Fighter_ERD_2.png]
-
-### 3. 방 운영 확장 ERD — 초대방과 준비 상태
-[./Animal_Fighter_ERD/Animal_Fighter_ERD_3.png]
+<img src="./Animal_Fighter_ERD/Animal_Fighter_ERD_1.png" alt="핵심 ERD" />
+<img src="./Animal_Fighter_ERD/Animal_Fighter_ERD_2.png" alt="아이템 ERD" />
+<img src="./Animal_Fighter_ERD/Animal_Fighter_ERD_3.png" alt="방 운영 확장 ERD" />
 
 # 📡 애니멀 파이터 핵심 패킷 정의서
 
