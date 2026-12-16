@@ -958,11 +958,15 @@ namespace BattleArena
                 Vector3 pos = PlayerState.GridToWorld(it.X, it.Y);
                 bool gem = it.Type == (int)ItemType.Gem;
                 bool shot = it.Type == 2;
+                bool preview = it.Type == 3;
+                Color tint = gem ? GameConfig.ColorGem : GameConfig.ColorCoin;
+                if (shot) tint = new Color(1f, 0.32f, 0.18f);
+                if (preview) tint = new Color(0.55f, 1f, 0.68f, 0.55f);
 
                 GameObject go = SpriteFactory.CreateSpriteObject(
-                    $"Item_{it.ItemId}", SpriteFactory.Circle,
-                    shot ? new Color(1f, 0.32f, 0.18f) : gem ? GameConfig.ColorGem : GameConfig.ColorCoin, pos,
-                    shot ? 0.32f : gem ? 0.55f : 0.4f, shot ? 11 : 5, null);
+                    $"Item_{it.ItemId}", preview ? SpriteFactory.Square : SpriteFactory.Circle,
+                    tint, pos, preview ? 0.95f : shot ? 0.32f : gem ? 0.55f : 0.4f,
+                    shot ? 11 : 5, null);
 
                 _itemObjects[it.ItemId] = go;
             }

@@ -99,8 +99,8 @@ namespace TestClient
             Console.Title = "Animal Fighter";
 
             Console.WriteLine("╔══════════════════════════════════════════╗");
-            Console.WriteLine("║   배틀아레나 콘솔 테스트 클라이언트         ║");
-            Console.WriteLine("║   TICKET-021  서버가 심판이 된다           ║");
+            Console.WriteLine("║             Animal Fighter               ║");
+            Console.WriteLine("║     WASD 움직이기   SPACE 발사   Q 종료    ║");
             Console.WriteLine("╚══════════════════════════════════════════╝");
             Console.WriteLine();
 
@@ -537,7 +537,7 @@ namespace TestClient
                 {
                     if (it.y != row) continue;
                     if (it.x < 0 || it.x >= MAP_W) continue;
-                    buf[it.x] = it.type == 2 ? 'o' : '*';
+                    buf[it.x] = it.type switch { 2 => 'o', 3 => '?', 1 => '$', _ => '*' };
                 }
 
                 // 서버가 아는 내 자리 — 예측과 다를 때만 + 로 따로 보여줍니다
@@ -590,7 +590,7 @@ namespace TestClient
             lines.Add(string.IsNullOrEmpty(_udpError) ? "" : $"  [UDP 문제] {_udpError}");
 
             // ── 채팅 4줄 고정 ──
-            lines.Add("  ── 채팅 ──");
+            lines.Add("  ? 등장 예고   * 코인   $ 보석   o 투사체");
 
             var chat = new List<string>(_chatLog);
             int start = Math.Max(0, chat.Count - 3);

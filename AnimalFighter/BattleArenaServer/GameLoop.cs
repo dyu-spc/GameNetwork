@@ -84,8 +84,10 @@ namespace BattleArenaServer
         /// <summary>틱 간격 (33ms ≒ 초당 30번)</summary>
         private const int TICK_MS = 33;
 
-        /// <summary>몇 틱마다 아이템을 하나 뿌릴지 (60틱 ≒ 2초)</summary>
-        private const int SPAWN_TICKS = 60;
+        private const int PREVIEW_SECONDS = 3;
+        private const int SPAWN_SECONDS = 10;
+        private Item? _preview;
+        private DateTime _spawnAt;
 
         /// <summary>맵에 동시에 존재할 수 있는 아이템 수</summary>
         private const int MAX_ITEMS = 8;
@@ -268,7 +270,7 @@ namespace BattleArenaServer
                 if (_inRound)
                 {
                     MoveShots();
-                    if (!_suddenDeath && _tick % SPAWN_TICKS == 0) SpawnItem();
+                    if (!_suddenDeath) UpdateItemSpawn();
                     await CheckPickupsAsync(_players);
                 }
 
@@ -296,6 +298,7 @@ namespace BattleArenaServer
                 else if (!_suddenDeath && now >= _phaseEndsAt)
                 {
                     _suddenDeath = true;
+                    _preview = null;
                     _phaseEndsAt = now.AddSeconds(15);
                     _items.Clear();
                     Console.WriteLine($"[판] {_roundNo}판 서든데스 (15초)");
@@ -329,6 +332,8 @@ namespace BattleArenaServer
             _inRound        = true;
             _suddenDeath    = false;
             _roundStartedAt = DateTime.Now;
+            _spawnAt = _roundStartedAt.AddSeconds(5);
+            _preview = null;
             _phaseEndsAt    = _roundStartedAt.AddSeconds(RoundSeconds);
 
             // 점수와 맵을 새로
@@ -369,6 +374,7 @@ namespace BattleArenaServer
             _phaseEndsAt = DateTime.Now.AddSeconds(BREAK_SECONDS);
             _items.Clear();
             _shots.Clear();
+            _preview = null;
 
             // 생존자는 남은 HP, 탈락자는 오래 살아남은 순서로 정렬한다.
             var players = new List<ClientSession>(sessions);
@@ -691,20 +697,38 @@ namespace BattleArenaServer
         // ═══════════════════════════════════════
         // 3. 아이템
         // ═══════════════════════════════════════
-        private void SpawnItem()
+        private void UpdateItemSpawn()
         {
-            if (_items.Count >= MAX_ITEMS) return;
-
-            // 틱 루프 안에서만 증가시키므로 Interlocked 가 필요 없습니다
-            int id = ++_nextItemId;
-
-            _items[id] = new Item
+            var now = DateTime.Now;
+            if (_spawnAt >= _phaseEndsAt || _items.Count >= MAX_ITEMS) return;
+            if (_preview == null && now >= _spawnAt.AddSeconds(-PREVIEW_SECONDS))
             {
-                Id   = id,
-                X    = _rng.Next(0, MAP_W),
-                Y    = _rng.Next(0, MAP_H),
-                Type = _rng.Next(100) < GEM_PERCENT ? 1 : 0,
+                // 예고 표시는 획득 목록에 넣지 않는다. 같은 위치에 사람이 와도 시각을 지킨다.
+                int x = _rng.Next(1, MAP_W - 1);
+                int y = _rng.Next(1, MAP_H - 1);
+                if (_players.Exists(s => Math.Abs(s.X - x) <= PICK_RANGE && Math.Abs(s.Y - y) <= PICK_RANGE))
+                    return;
+                foreach (var other in _items.Values)
+                    if (other.X == x && other.Y == y) return;
+                _preview = new Item { Id = ++_nextItemId, X = x, Y = y, Type = 3 };
+                _spawnAt = now.AddSeconds(PREVIEW_SECONDS);
+                Announce($"3초 뒤 ({x},{y})에 아이템 등장!");
+            }
+            if (_preview == null || now < _spawnAt) return;
+            var drop = new Item
+            {
+                Id = ++_nextItemId, X = _preview.X, Y = _preview.Y,
+                Type = _rng.Next(100) < GEM_PERCENT ? 1 : 0
             };
+            _items.Add(drop.Id, drop);
+            _preview = null;
+            _spawnAt = now.AddSeconds(SPAWN_SECONDS);
+        }
+
+        private void Announce(string message)
+        {
+            var notice = new ChatEchoPacket { Nickname = "경기", Message = message };
+            foreach (var s in _players) _ = s.SendAsync(notice);
         }
 
         private async Task CheckPickupsAsync(List<ClientSession> sessions)
@@ -735,6 +759,8 @@ namespace BattleArenaServer
                 if (!_items.Remove(what.Id)) continue;   // 이미 누가 가져감
 
                 who.Score += what.Points;
+                if (who.Fighter.RecoverOnPickup())
+                    Announce($"{who.Nickname}의 역전 기회! HP +10 (이번 판 1회)");
                 if (what.Type == 1) who.Gems++;
                 else                who.Coins++;
 
@@ -756,14 +782,15 @@ namespace BattleArenaServer
                     _events.Add(new RoundEvent { T = t, Type = "lead", Who = top.Nickname, Score = top.Score });
                 }
 
-                GameServer.Instance.Broadcast(new TakenPacket
+                var pickup = new TakenPacket
                 {
                     ItemId   = what.Id,
                     PlayerId = who.PlayerId,
                     Nickname = who.Nickname,
                     ItemType = what.Type,
                     Points   = what.Points,
-                });
+                };
+                foreach (var player in sessions) _ = player.SendAsync(pickup);
             }
 
             if (taken.Count > 0)
@@ -820,6 +847,8 @@ namespace BattleArenaServer
                 items.Append($"|{it.Id},{it.X},{it.Y},{it.Type}");
             foreach (var shot in _shots)
                 items.Append($"|{shot.Id},{shot.X},{shot.Y},{shot.Type}");
+            if (_preview != null)
+                items.Append($"|{_preview.Id},{_preview.X},{_preview.Y},{_preview.Type}");
 
             string bodyMsg = body.ToString();
             string itemsMsg = items.ToString();

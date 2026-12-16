@@ -12,6 +12,7 @@ namespace BattleArenaServer
         public int Dy { get; private set; }
         public long OutTick { get; private set; }
         private long _lastShot = -100;
+        private bool _recovered;
 
         public Fighter(int seat)
         {
@@ -36,6 +37,14 @@ namespace BattleArenaServer
         {
             Hp = Math.Max(0, Hp - 20);
             if (Hp == 0) OutTick = tick;
+        }
+
+        public bool RecoverOnPickup()
+        {
+            if (_recovered || Hp == 0 || Hp > 40) return false;
+            Hp += 10;
+            _recovered = true;
+            return true;
         }
     }
 }
