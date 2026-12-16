@@ -2,7 +2,15 @@
 
 4조 공통 기획을 바탕으로 만든 서필창의 게임서버프로그래밍 기말 프로젝트. [저장소](https://github.com/dyu-spc/GameNetwork)에서 이 폴더를 열면 된다.
 
-## 실행 방법
+GitHub 주소는 https://github.com/dyu-spc/GameNetwork 이다.
+
+## 제출 ZIP에서 바로 실행하기
+
+1. Windows 64비트 PC에서 ZIP 전체를 짧은 경로에 푼다. **START.cmd**를 한 번 실행한다. 서버 창 하나와 클라이언트 두 개가 열린다. .NET 런타임을 함께 제공하므로 별도 설치 없이 실행할 수 있다.
+2. 두 창에 서로 다른 닉네임을 입력해 접속한다. 같은 PC에서는 조작할 창을 클릭해 전환한다. 두 명이 들어오고 2초가 지나면 시작한다.
+3. 직접 실행할 때는 `Play/BattleArenaServer.exe`를 먼저 열고 TCP 7777과 UDP 7778 대기 메시지를 확인한 다음 `Play/TestClient.exe`를 두 번 연다. 재실행 전 기존 서버 창에서 Ctrl+C를 누른다.
+
+## 소스에서 실행하기
 
 1. Windows에서 .NET 8 런타임과 호환되는 SDK를 준비한다. Visual Studio로 열 때는 [AnimalFighter.sln](AnimalFighter.sln)을 선택한다.
 2. 이 폴더에서 [run-local.cmd](run-local.cmd)를 실행한다. 서버 창과 TestClient 두 창이 열린다. 수동으로 실행하려면 아래 명령을 사용한다.
@@ -29,8 +37,15 @@ dotnet build AnimalFighter.sln
 - W10_Student의 서버와 콘솔 클라이언트를 솔루션에 포함했다. [Unity 프로젝트](BattleArenaClient_v5)는 별도로 연다. 에디터 버전은 6000.0.23f1이며 시작 씬은 Assets/Scenes/Main.unity다.
 - 로그인한 사람이 둘이면 2초 뒤 시작한다. 넷이 모이면 바로 시작한다. 늦게 들어온 사람은 다음 판에 우선 참가한다. 한 명만 남으면 판이 끝나고 5초간 쉰다.
 - W10의 연결과 송수신 코드를 이용한다. 게임 확장에서는 첫 정지 입력으로 주소를 등록하고 이후 정지 입력을 발사로 해석한다. 기존 맵 오브젝트 목록의 종류 2는 투사체다. 점수판 행 끝에 HP와 동물 이름을 표시한다. 같은 판 번호로 시작 신호가 다시 오면 서든데스다.
-- 수업용 DB 실습과 초기화 SQL은 공개 솔루션에서 제외했다. 현재 DB 없이 손님으로 플레이할 수 있다. 이때 전적은 저장되지 않는다. [접속 설정 예시](BattleArenaServer/dbsettings.sample.json)의 비밀번호는 비어 있다. 실제 설정 파일은 Git에서 제외한다.
+- 기본 실행은 손님 모드다. 경기 결과는 두 화면에 표시되며 DB에 보존되지 않는다. MongoDB 판 로그는 수업용 미완성 상태다.
 - AI를 활용해 작업 환경과 실행 도구를 준비하고 게임 규칙을 구현했다. 프롬프트 원문은 제출용 ZIP에 별도로 포함할 예정이다.
+
+## 선택 사항 · 수업용 전적 저장을 연결할 때
+
+1. MySQL 8의 localhost:3306에서 [sql/schema.sql](sql/schema.sql)을 실행한다. W10 테이블 세 개를 별도의 `animal_fighter` 데이터베이스에 생성한다. 기존 테이블이나 계정은 삭제하지 않는다.
+2. [설정 예시](BattleArenaServer/dbsettings.sample.json)를 복사해 해당 DB에 읽기·추가·수정 권한이 있는 로컬 계정과 비밀번호를 입력한다. 실행본은 `Play/dbsettings.json`, 소스 빌드는 `BattleArenaServer/dbsettings.json`을 사용한다. 실제 설정 파일은 Git에서 제외한다.
+3. Redis를 쓸 경우 127.0.0.1:6379의 13번 DB가 이 실습 전용으로 비어 있는지 확인한다. W10의 최고 점수 랭킹을 사용한다. 사용하지 않을 때는 Redis 값을 빈 문자열로 둔다. MongoDB 예시 주소는 127.0.0.1:27017이다.
+4. 서버를 다시 시작하고 연결 상태를 확인한다. 연결이 없으면 게임만 실행된다. 실제 DB 저장 및 랭킹 조회는 아직 검증하지 않았다.
 
 ## 테스트 기록
 

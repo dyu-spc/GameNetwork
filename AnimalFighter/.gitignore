@@ -23,6 +23,7 @@ dbsettings.json
 /첫실습.md
 /prompts.md
 /local/
+/Play/
 *.zip
 *.log
 .env

@@ -1,5 +1,5 @@
 {
-  "ConnectionString": "Server=127.0.0.1;Port=3306;Database=battlearena_game;User ID=ba_server;Password=;Connection Timeout=3;",
-  "Redis": "127.0.0.1:6379",
+  "ConnectionString": "Server=localhost;Port=3306;Database=animal_fighter;User ID=af_server;Password=;Connection Timeout=3;",
+  "Redis": "127.0.0.1:6379,defaultDatabase=13,connectTimeout=1500,abortConnect=false",
   "Mongo": "mongodb://127.0.0.1:27017/?serverSelectionTimeoutMS=3000"
 }
