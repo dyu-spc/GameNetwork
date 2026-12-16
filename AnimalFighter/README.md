@@ -10,7 +10,7 @@ GitHub 저장소는 [https://github.com/dyu-spc/GameNetwork](https://github.com/
 
 ## 제출 ZIP에서 바로 실행하기
 
-1. Windows 64비트 PC에서 ZIP 전체를 짧은 경로에 푼다. **START.cmd**를 한 번 실행한다. 서버 창 하나와 클라이언트 두 개가 열린다. .NET 런타임을 함께 제공하므로 별도 설치 없이 실행할 수 있다.
+1. Windows 64비트 PC에서 ZIP 전체를 짧은 경로에 푼다. **Play/START.exe**를 실행하고 Enter를 누른다. 서버 창 하나와 그래픽 클라이언트 두 개가 열린다. .NET 런타임이 포함돼 있다.
 2. 그래픽 창 두 개에서 기본 닉네임 **달빛**과 **별빛**을 그대로 쓰거나 서로 다른 이름을 입력하고 각각 Enter를 누른다. 같은 PC에서는 창을 클릭해 전환한다. 두 명이 들어오고 2초가 지나면 시작한다. ESC로 퇴장할 수 있다.
 3. 직접 실행할 때는 `Play/BattleArenaServer.exe`를 먼저 열고 TCP 7777과 UDP 7778 대기 메시지를 확인한 다음 `Play/AnimalFighter.exe`를 두 번 연다. 콘솔 시험용은 `Play/TestClient.exe`다. 재실행 전 서버 창에서 Ctrl+C를 누른다.
 
@@ -26,14 +26,12 @@ GitHub 저장소는 [https://github.com/dyu-spc/GameNetwork](https://github.com/
 ## 소스에서 실행하기
 
 1. Windows에서 .NET 8과 호환되는 SDK와 Windows Desktop 런타임을 준비한다. Visual Studio로 열 때는 [AnimalFighter.sln](AnimalFighter.sln)을 선택한다.
-2. [run-local.cmd](run-local.cmd)는 서버와 콘솔 클라이언트 두 개를 빌드해 실행한다. 그래픽 버전은 아래와 같이 수동으로 실행할 수 있다.
-3. TCP 7777과 UDP 7778의 대기 메시지가 보이면 두 창에 서로 다른 닉네임을 입력한다. 방향키 또는 WASD로 이동한다. 각 클라이언트에서 Q로 종료한 다음 서버 창에서 Ctrl+C를 누른다.
+2. 솔루션 폴더에서 아래 두 명령을 실행한다. [실행 메뉴](Launcher/Program.cs)에서 Enter 또는 1번으로 일반 경기, 2번으로 5초 후 서든데스 시연, 3번으로 콘솔 클라이언트 두 개를 시작한다.
+3. 두 창에 서로 다른 닉네임을 입력한다. 방향키 또는 WASD로 이동한다. 콘솔 클라이언트는 Q로, 서버 창은 Ctrl+C로 종료한다.
 
 ```powershell
 dotnet build AnimalFighter.sln
-.\BattleArenaServer\bin\Debug\net8.0\BattleArenaServer.exe
-# 새 PowerShell 창 두 개에서 아래 명령을 각각 실행
-.\DesktopClient\bin\Debug\net8.0-windows\AnimalFighter.exe
+dotnet run --project Launcher --no-build
 ```
 
 ## 플레이 규칙
