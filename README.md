@@ -1,3 +1,32 @@
+# Animal Fighter · 달빛 숲 경기장
+
+**서필창 · 게임서버프로그래밍 기말 프로젝트**
+
+[GitHub 저장소](https://github.com/dyu-spc/GameNetwork) · [실행 방법과 테스트 기록](AnimalFighter/README.md) · [전체 솔루션](AnimalFighter/AnimalFighter.sln) · [서버](AnimalFighter/BattleArenaServer) · [Windows 클라이언트](AnimalFighter/DesktopClient)
+
+2~4명이 한 경기장에서 겨루는 탑뷰 생존 게임입니다. 아이템이 생기기 3초 전에 모두에게 위치가 공개됩니다. 노란 영역을 먼저 차지할지, 그곳으로 오는 상대를 견제할지 선택하세요. 60초가 지나도 생존자가 둘 이상이면 15초 동안 서든데스가 이어집니다.
+
+| 아이템 등장 예고 | 경기 결과 |
+| --- | --- |
+| ![노란 아이템 영역과 남은 거리](AnimalFighter/docs/preview.png) | ![두 플레이어의 순위와 남은 HP](AnimalFighter/docs/result.png) |
+
+### 한 PC에서 두 명으로 확인하기
+
+1. Windows 64비트에서 제출 ZIP 전체를 풀고 `START.cmd`를 실행합니다. 서버 하나와 그래픽 창 두 개가 열립니다.
+2. 각 창에서 Enter를 누릅니다. 2초 뒤 경기장에서 두 캐릭터가 마주 봅니다.
+3. 방향키 또는 WASD로 이동하고 Space로 발사합니다. 다른 캐릭터를 조작하려면 해당 창을 클릭합니다.
+
+실행 파일은 제출 ZIP에 포함했습니다. Git에서 받은 소스는 [빌드 안내](AnimalFighter/README.md#소스에서-실행하기)를 따르세요. 기본 실행은 전적을 저장하지 않는 손님 모드입니다.
+
+**기본 시간으로 확인한 결과**
+
+제출 ZIP을 별도 폴더에 풀고 서버를 실행해 두 클라이언트를 연결했습니다. 양쪽이 공격하지 않자 60초 후 아이템이 사라지고 서든데스가 시작됐습니다. 15초 뒤 두 화면에 같은 순위표가 나왔고 다음 판에서 점수와 타이머가 초기화됐습니다.
+---
+
+## 4조 공동 기획 자료
+
+아래 그림과 패킷 표는 기획 단계 기록입니다. 개인 구현의 범위와 실제 동작은 [프로젝트 설명](AnimalFighter/README.md)에 정리했습니다.
+
 2026 2학기 게임서버 프로그래밍
 
 # animal-fight
