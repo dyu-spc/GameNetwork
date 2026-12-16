@@ -80,6 +80,9 @@ namespace TestClient
         private static string _lastItems = "";
         private static string _udpError  = "";
         private static string _tcpStatus = "미접속";
+        private static volatile bool _playing, _resetPosition;
+        private static volatile string _info = "두 명 이상 로그인하면 시작합니다";
+        private static int _round;
 
         /// <summary>채팅 입력 중에는 화면을 다시 그리지 않습니다</summary>
         private static bool _typing;
@@ -93,7 +96,7 @@ namespace TestClient
         public static async Task Main()
         {
             Console.OutputEncoding = Encoding.UTF8;
-            Console.Title = "배틀아레나 테스트 클라이언트";
+            Console.Title = "Animal Fighter";
 
             Console.WriteLine("╔══════════════════════════════════════════╗");
             Console.WriteLine("║   배틀아레나 콘솔 테스트 클라이언트         ║");
@@ -117,6 +120,7 @@ namespace TestClient
             while (true)
             {
                 int dx = 0, dy = 0;
+                bool fire = false;
 
                 while (Console.KeyAvailable)
                 {
@@ -139,7 +143,7 @@ namespace TestClient
                         case ConsoleKey.D:
                         case ConsoleKey.RightArrow: dx =  1; break;
 
-                        case ConsoleKey.C: await SendChatAsync();  break;
+                        case ConsoleKey.Spacebar: fire = true; break;
                         case ConsoleKey.R: await ReconnectAsync(); break;
 
                         case ConsoleKey.P:
@@ -156,7 +160,13 @@ namespace TestClient
                 }
 
                 // ★ 보내고, 적어두고, 화면을 먼저 움직입니다
-                if (dx != 0 || dy != 0)
+                if (_resetPosition)
+                {
+                    _lastAck = -1;
+                    _pending.Clear();
+                    _resetPosition = false;
+                }
+                if (_playing && (dx != 0 || dy != 0))
                 {
                     await SendDirectionAsync(dx, dy);
 
@@ -167,6 +177,7 @@ namespace TestClient
                     if (_predictOn) StepGrid(ref _predX, ref _predY, dx, dy);
                 }
 
+                if (_playing && fire) await SendDirectionAsync(0, 0);
                 Render();
                 await Task.Delay(50);
             }
@@ -235,6 +246,10 @@ namespace TestClient
             _tcp = null;
             _udp = null;
             _myId = 0;
+            _playing = false;
+            _round = 0;
+            _lastState = _lastItems = "";
+            _info = "다음 판 대기";
             _tcpStatus = "재접속 중...";
 
             await Task.Delay(300);
@@ -359,6 +374,7 @@ namespace TestClient
 
                 // 내 ID를 받은 뒤에 UDP를 시작합니다
                 StartUdp();
+                _ = SendDirectionAsync(0, 0);
             }
             else if (type == 12)                  // CHAT_ECHO
             {
@@ -374,12 +390,34 @@ namespace TestClient
                 int pts = p.Points == null ? 1 : (int)p.Points;
                 _chatLog.Enqueue($"{(string)p.Nickname} 획득 (+{pts})");
             }
+            else if (type == 31)
+            {
+                var board = new StringBuilder();
+                foreach (string line in ((string)p.Board).Split('|'))
+                {
+                    var f = line.Split(',');
+                    if (f.Length < 5) continue;
+                    bool mine = f[0] == _myId.ToString();
+                    if (mine && f[3] == "0") _playing = false;
+                    board.Append($"{(mine ? "@" : "")}{f[4]} HP {f[3]}  ");
+                }
+                _info = board.ToString();
+            }
             else if (type == 40)                  // ROUND_START
             {
-                _chatLog.Enqueue($"── {(int)p.RoundNo}판 시작 · {(int)p.Seconds}초 ──");
+                bool extra = _round == (int)p.RoundNo;
+                if (!extra)
+                {
+                    _round = (int)p.RoundNo;
+                    _playing = true;
+                    _resetPosition = true;
+                }
+                _chatLog.Enqueue($"── {_round}판 {(extra ? "서든데스" : "시작")} · {(int)p.Seconds}초 ──");
             }
             else if (type == 41)                  // ROUND_END
             {
+                _playing = false;
+                _info = "판 종료  ·  다음 판 대기";
                 _chatLog.Enqueue($"── {(int)p.RoundNo}판 끝 · {((string)p.Board).Replace('|', ' ').Replace(',', ':')} ──");
             }
 
@@ -446,11 +484,11 @@ namespace TestClient
 
             var lines = new List<string>();
 
-            lines.Add($"  TCP {TCP_PORT}  ·  UDP {UDP_PORT}");
+            lines.Add("  Animal Fighter   |   " + _info);
             lines.Add($"  나 : {_nick} (ID {_myId})    " +
                       $"@ 예측 ({_predX},{_predY})    " +
                       $"+ 서버 ({_serverX},{_serverY})");
-            lines.Add($"  TCP : {_tcpStatus}");
+            lines.Add($"  TCP : {_tcpStatus}   ·   {_round}판");
             lines.Add("");
 
             // ── 지도 ──
@@ -499,7 +537,7 @@ namespace TestClient
                 {
                     if (it.y != row) continue;
                     if (it.x < 0 || it.x >= MAP_W) continue;
-                    buf[it.x] = '*';
+                    buf[it.x] = it.type == 2 ? 'o' : '*';
                 }
 
                 // 서버가 아는 내 자리 — 예측과 다를 때만 + 로 따로 보여줍니다
@@ -562,7 +600,7 @@ namespace TestClient
                 lines.Add(idx < chat.Count ? "  " + chat[idx] : "");
             }
 
-            lines.Add("  WASD 이동   P 예측 끄기/켜기   C 채팅   R 재접속   Q 종료");
+            lines.Add("  WASD 이동   Space 발사   P 예측   R 재접속   Q 종료");
 
             // ── 출력 ──
             try
@@ -661,9 +699,9 @@ namespace TestClient
         }
 
         /// <summary>ITEMS 문자열을 아이템 목록으로</summary>
-        private static List<(int id, int x, int y)> ParseItems()
+        private static List<(int id, int x, int y, int type)> ParseItems()
         {
-            var list = new List<(int, int, int)>();
+            var list = new List<(int, int, int, int)>();
 
             if (string.IsNullOrEmpty(_lastItems) || !_lastItems.StartsWith("ITEMS"))
                 return list;
@@ -678,7 +716,9 @@ namespace TestClient
                 if (!int.TryParse(f[1], out int x))  continue;
                 if (!int.TryParse(f[2], out int y))  continue;
 
-                list.Add((id, x, y));
+                int type = 0;
+                if (f.Length >= 4) int.TryParse(f[3], out type);
+                list.Add((id, x, y, type));
             }
 
             return list;

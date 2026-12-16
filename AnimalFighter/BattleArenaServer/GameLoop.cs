@@ -19,6 +19,9 @@ namespace BattleArenaServer
         ///   1  보석  5점
         /// </summary>
         public int Type;
+        public ClientSession? Shooter;
+        public int Dx, Dy;
+        public long NextMove;
 
         public int Points => Type == 1 ? 5 : 1;
     }
@@ -207,6 +210,8 @@ namespace BattleArenaServer
         private DateTime _phaseEndsAt;        // 판 끝 시각 또는 쉬는 시간 끝 시각
         private readonly List<ClientSession> _players = new();
         private DateTime? _startAt;
+        private bool _suddenDeath;
+        private readonly List<Item> _shots = new();
 
         public int  RoundNo => _roundNo;
         public bool InRound => _inRound;
@@ -262,7 +267,8 @@ namespace BattleArenaServer
                 // 3. 게임 로직 — 판이 진행 중일 때만
                 if (_inRound)
                 {
-                    if (_tick % SPAWN_TICKS == 0) SpawnItem();
+                    MoveShots();
+                    if (!_suddenDeath && _tick % SPAWN_TICKS == 0) SpawnItem();
                     await CheckPickupsAsync(_players);
                 }
 
@@ -279,11 +285,22 @@ namespace BattleArenaServer
             var now = DateTime.Now;
             if (_inRound)
             {
-                _players.RemoveAll(s => !sessions.Contains(s));
-                if (_players.Count < 2 || now >= _phaseEndsAt)
+                if (_players.RemoveAll(s => !sessions.Contains(s)) > 0)
+                    _ = BroadcastScoreAsync(_players);
+                int alive = _players.FindAll(s => s.Fighter.Hp > 0).Count;
+                if (alive < 2 || (_suddenDeath && now >= _phaseEndsAt))
                 {
                     EndRound(_players);
                     _players.Clear();
+                }
+                else if (!_suddenDeath && now >= _phaseEndsAt)
+                {
+                    _suddenDeath = true;
+                    _phaseEndsAt = now.AddSeconds(15);
+                    _items.Clear();
+                    Console.WriteLine($"[판] {_roundNo}판 서든데스 (15초)");
+                    var extra = new RoundStartPacket { RoundNo = _roundNo, Seconds = 15 };
+                    foreach (var s in _players) _ = s.SendAsync(extra);
                 }
                 return;
             }
@@ -310,6 +327,7 @@ namespace BattleArenaServer
         {
             _roundNo++;
             _inRound        = true;
+            _suddenDeath    = false;
             _roundStartedAt = DateTime.Now;
             _phaseEndsAt    = _roundStartedAt.AddSeconds(RoundSeconds);
 
@@ -321,6 +339,7 @@ namespace BattleArenaServer
             for (int i = 0; i < sessions.Count; i++)
             {
                 var s = sessions[i];
+                s.Fighter = new Fighter(i);
                 s.LastRound = _roundNo;
                 s.X = i % 2 == 0 ? 3 : MAP_W - 4;
                 s.Y = i < 2 ? MAP_H / 2 : 2;
@@ -349,12 +368,19 @@ namespace BattleArenaServer
             _inRound     = false;
             _phaseEndsAt = DateTime.Now.AddSeconds(BREAK_SECONDS);
             _items.Clear();
+            _shots.Clear();
 
-            // ── 순위 : 점수 높은 순, 같으면 먼저 접속한 순 ──
-            // 움직이지 않은 참가자도 결과에 포함한다.
+            // 생존자는 남은 HP, 탈락자는 오래 살아남은 순서로 정렬한다.
             var players = new List<ClientSession>(sessions);
-            players.Sort((a, b) => b.Score != a.Score ? b.Score.CompareTo(a.Score)
-                                                      : a.PlayerId.CompareTo(b.PlayerId));
+            players.Sort((a, b) =>
+            {
+                int byHp = b.Fighter.Hp.CompareTo(a.Fighter.Hp);
+                if (byHp != 0) return byHp;
+                int byTime = b.Fighter.OutTick.CompareTo(a.Fighter.OutTick);
+                if (byTime != 0) return byTime;
+                return b.Score != a.Score ? b.Score.CompareTo(a.Score) : a.PlayerId.CompareTo(b.PlayerId);
+            });
+            if (players.Count > 0) players[0].Score += 25;
 
             var board = new StringBuilder();
             for (int i = 0; i < players.Count; i++)
@@ -501,7 +527,9 @@ namespace BattleArenaServer
                     continue;
                 }
                 s.LastSeq = cmd.Seq;
-                if (!_players.Contains(s)) continue;
+                if (!_players.Contains(s) || s.Fighter.Hp == 0) continue;
+                // 접속 직후 클라이언트가 보내는 첫 정지 입력은 위치 등록용이다.
+                if (cmd.Seq == 1 && cmd.Dx == 0 && cmd.Dy == 0) continue;
 
                 // ── 검사 4 : 한 걸음 거리인가 ──
                 if (Math.Abs(cmd.Dx) > 1 || Math.Abs(cmd.Dy) > 1)
@@ -570,7 +598,7 @@ namespace BattleArenaServer
             foreach (var s in sessions)
             {
                 // (1) 아직 걸음 차례가 아니면 넘어갑니다
-                if (!DefenseOff && _tick < s.NextStepTick) continue;
+                if (s.Fighter.Hp == 0 || (!DefenseOff && _tick < s.NextStepTick)) continue;
 
                 // (2) 줄에 입력이 없으면 가만히 있습니다
                 if (!_pending.TryGetValue(s.PlayerId, out Queue<InputCommand>? q)) continue;
@@ -578,6 +606,21 @@ namespace BattleArenaServer
 
                 InputCommand cmd = q.Dequeue();
 
+                // 방향 입력을 보내지 않는 스페이스바는 마지막으로 본 방향으로 발사한다.
+                if (cmd.Dx == 0 && cmd.Dy == 0)
+                {
+                    if (s.Fighter.CanShoot(_tick, _suddenDeath))
+                    {
+                        _shots.Add(new Item
+                        {
+                            Id = ++_nextItemId, Type = 2, Shooter = s, X = s.X, Y = s.Y,
+                            Dx = s.Fighter.Dx, Dy = s.Fighter.Dy, NextMove = _tick
+                        });
+                    }
+                    s.AckSeq = cmd.Seq;
+                    continue;
+                }
+                s.Fighter.Face(cmd.Dx, cmd.Dy);
                 s.NextStepTick = _tick + STEP_TICKS;
 
                 // 좌표는 서버가 계산합니다
@@ -604,6 +647,45 @@ namespace BattleArenaServer
 
                 foreach (int id in gone) _pending.Remove(id);
             }
+        }
+
+        private void MoveShots()
+        {
+            bool changed = false;
+            for (int i = _shots.Count - 1; i >= 0; i--)
+            {
+                Item shot = _shots[i];
+                var shooter = shot.Shooter!;
+                if (!_players.Contains(shooter) || shooter.Fighter.Hp == 0)
+                {
+                    _shots.RemoveAt(i);
+                    continue;
+                }
+                var hit = PlayerAt(shot);
+                if (hit == null && _tick >= shot.NextMove)
+                {
+                    shot.X += shot.Dx;
+                    shot.Y += shot.Dy;
+                    shot.NextMove = _tick + (_suddenDeath ? 2 : 3);
+                    hit = PlayerAt(shot);
+                }
+                if (hit != null)
+                {
+                    hit.Fighter.Hit(_tick);
+                    if (hit.Fighter.Hp == 0) shooter.Score += 10;
+                    Console.WriteLine($"[피격] {hit.Nickname} HP {hit.Fighter.Hp}");
+                    changed = true;
+                }
+                if (hit != null || shot.X < 0 || shot.X >= MAP_W || shot.Y < 0 || shot.Y >= MAP_H)
+                    _shots.RemoveAt(i);
+            }
+            if (changed) _ = BroadcastScoreAsync(_players);
+        }
+
+        private ClientSession? PlayerAt(Item shot)
+        {
+            return _players.Find(s => s != shot.Shooter && s.Fighter.Hp > 0 &&
+                s.X == shot.X && s.Y == shot.Y);
         }
 
         // ═══════════════════════════════════════
@@ -633,7 +715,7 @@ namespace BattleArenaServer
 
             foreach (var s in sessions)
             {
-                if (s.UdpEndPoint == null) continue;   // 아직 게임에 안 들어온 사람
+                if (s.UdpEndPoint == null || s.Fighter.Hp == 0) continue;
 
                 foreach (var item in _items.Values)
                 {
@@ -695,10 +777,11 @@ namespace BattleArenaServer
             foreach (var s in sessions)
             {
                 if (sb.Length > 0) sb.Append('|');
-                sb.Append($"{s.PlayerId},{s.Nickname},{s.Score}");
+                sb.Append($"{s.PlayerId},{s.Nickname},{s.Score},{s.Fighter.Hp},{s.Fighter.Animal}");
             }
 
-            GameServer.Instance.Broadcast(new ScorePacket { Board = sb.ToString() });
+            var score = new ScorePacket { Board = sb.ToString() };
+            foreach (var s in sessions) _ = s.SendAsync(score);
             return Task.CompletedTask;
         }
 
@@ -724,7 +807,7 @@ namespace BattleArenaServer
 
             foreach (var s in sessions)
             {
-                if (s.UdpEndPoint == null) continue;
+                if (s.Fighter.Hp == 0) continue;
                 body.Append($"|{s.PlayerId},{s.Nickname},{s.X},{s.Y}");
                 any = true;
             }
@@ -735,6 +818,8 @@ namespace BattleArenaServer
             var items = new StringBuilder(UdpPacket.ITEMS);
             foreach (var it in _items.Values)
                 items.Append($"|{it.Id},{it.X},{it.Y},{it.Type}");
+            foreach (var shot in _shots)
+                items.Append($"|{shot.Id},{shot.X},{shot.Y},{shot.Type}");
 
             string bodyMsg = body.ToString();
             string itemsMsg = items.ToString();

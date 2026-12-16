@@ -55,6 +55,9 @@ namespace BattleArena
 
         // ── 8주차 : 판은 서버가 진행합니다 ──
         private int   _roundNo;
+        private int _hp = 100;
+        private string _animal = "";
+        private readonly Dictionary<int, string> _fighterLabels = new Dictionary<int, string>();
         private float _nextRoundIn;      // 결과 화면에서 "다음 판까지" 표시용
 
         // ── 네트워크 (3주차 추가) ──
@@ -344,7 +347,7 @@ namespace BattleArena
 
             // 하단 조작 안내
             UIBuilder.CreateText(root, "HelpText",
-                "방향키 / WASD 이동   ·   P 예측 끄기/켜기   ·   R 재접속   ·   ESC 종료",
+                "방향키 / WASD 이동   ·   Space 발사   ·   P 예측   ·   R 재접속   ·   ESC 종료",
                 20, new Color(0.55f, 0.60f, 0.75f),
                 new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0),
                 new Vector2(0, 24), new Vector2(800, 34),
@@ -418,7 +421,10 @@ namespace BattleArena
             _isPlaying      = false;
             _moveTimer      = 0f;
 
-            ShowWaiting("서버가 판을 시작하기를 기다리는 중...");
+            _roundNo = 0;
+            _hp = 100;
+            _animal = "";
+            ShowWaiting("Animal Fighter\n\n두 명 이상 모이면 다음 판을 시작합니다.");
 
             UpdateUI();
         }
@@ -531,6 +537,7 @@ namespace BattleArena
 
                             _udp = new UdpNetworkClient();
                             _udp.Start(_myPlayerId);
+                            _udp.SendDirection(0, 0);
 
                             // 새 연결이면 시퀀스가 1부터 다시 시작하므로
                             //         예전 입력 기록은 버려야 합니다.
@@ -582,10 +589,20 @@ namespace BattleArena
 
                     // ── 8주차 추가 : 판은 서버가 시작하고 끝냅니다 ──
 
-                    case 40:  // 판 시작 (중간에 들어오면 남은 시간이 옵니다)
+                    case 40:  // 같은 판 번호로 시간이 연장되면 서든데스
                     {
-                        _roundNo    = JsonUtilityWrapper.GetInt(json, "RoundNo");
+                        int next = JsonUtilityWrapper.GetInt(json, "RoundNo");
                         _remainTime = JsonUtilityWrapper.GetInt(json, "Seconds");
+                        if (next == _roundNo)
+                        {
+                            AddChat("서든데스! 15초 · 발사 간격 절반, 속도 1.5배");
+                            break;
+                        }
+                        _roundNo = next;
+                        _hp = 100;
+                        _pendingInputs.Clear();
+                        _playerObject.SetActive(true);
+                        ClearItems();
                         _isPlaying  = true;
                         _nextRoundIn = 0f;
 
@@ -670,8 +687,12 @@ namespace BattleArena
 
                 // 닉네임 라벨 위치 갱신
                 if (_remoteLabels.TryGetValue(p.PlayerId, out GameObject label) && label != null)
+                {
                     label.transform.position = _remoteObjects[p.PlayerId].transform.position
                                                + Vector3.up * 0.65f;
+                    if (_fighterLabels.TryGetValue(p.PlayerId, out string status))
+                        label.GetComponent<TextMesh>().text = status;
+                }
             }
 
             // 목록에서 사라진 플레이어는 캐릭터를 지웁니다
@@ -771,6 +792,9 @@ namespace BattleArena
         // ─────────────────────────────────────────
         private void HandleInput()
         {
+            if (_hp == 0) return;
+            if (Input.GetKeyDown(KeyCode.Space) && _udp != null && _udp.IsRunning)
+                _udp.SendDirection(0, 0);
             _moveTimer -= Time.deltaTime;
             if (_moveTimer > 0f) return;
 
@@ -923,17 +947,22 @@ namespace BattleArena
             {
                 alive.Add(it.ItemId);
 
-                if (_itemObjects.ContainsKey(it.ItemId)) continue;
+                if (_itemObjects.TryGetValue(it.ItemId, out GameObject existing))
+                {
+                    existing.transform.position = PlayerState.GridToWorld(it.X, it.Y);
+                    continue;
+                }
 
                 // 처음 보는 아이템이면 만들어 줍니다
                 // 8주차 : 서버가 종류를 알려줍니다 (0 코인, 1 보석)
                 Vector3 pos = PlayerState.GridToWorld(it.X, it.Y);
                 bool gem = it.Type == (int)ItemType.Gem;
+                bool shot = it.Type == 2;
 
                 GameObject go = SpriteFactory.CreateSpriteObject(
                     $"Item_{it.ItemId}", SpriteFactory.Circle,
-                    gem ? GameConfig.ColorGem : GameConfig.ColorCoin, pos,
-                    gem ? 0.55f : 0.4f, 5, null);
+                    shot ? new Color(1f, 0.32f, 0.18f) : gem ? GameConfig.ColorGem : GameConfig.ColorCoin, pos,
+                    shot ? 0.32f : gem ? 0.55f : 0.4f, shot ? 11 : 5, null);
 
                 _itemObjects[it.ItemId] = go;
             }
@@ -1037,11 +1066,12 @@ namespace BattleArena
         /// <summary>
         /// 서버가 보낸 점수판을 반영합니다
         ///
-        /// 형식 : "1,홍길동,5|3,철수,2"
+        /// 각 행은 번호, 이름, 점수, 체력, 동물 순서
         /// </summary>
         private void ApplyScoreBoard()
         {
             if (string.IsNullOrEmpty(_scoreBoard)) return;
+            _fighterLabels.Clear();
 
             foreach (string row in _scoreBoard.Split('|'))
             {
@@ -1053,6 +1083,15 @@ namespace BattleArena
 
                 if (id == _myPlayerId && _localPlayer != null)
                     _localPlayer.Score = score;
+                if (f.Length < 5 || !int.TryParse(f[3], out int hp)) continue;
+                _fighterLabels[id] = $"{f[1]} · {f[4]} HP {hp}";
+                if (id == _myPlayerId)
+                {
+                    if (_hp > 0 && hp == 0) AddChat("탈락했습니다. 남은 경기를 관전합니다.");
+                    _hp = hp;
+                    _animal = f[4];
+                    _playerObject.SetActive(hp > 0);
+                }
             }
 
             UpdateUI();
@@ -1064,7 +1103,7 @@ namespace BattleArena
         private void UpdateUI()
         {
             if (_scoreText != null)
-                _scoreText.text = $"점수  {_localPlayer.Score}";
+                _scoreText.text = $"{_animal} HP {_hp}   {_localPlayer.Score}점";
 
             if (_timeText != null)
             {

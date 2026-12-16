@@ -17,6 +17,7 @@ namespace BattleArenaServer
         public string Nickname { get; private set; } = "Unknown";
         public volatile bool ReadyForRound;
         public int LastRound;
+        public Fighter Fighter = new Fighter(0);
 
         // ── 5주차 추가 : 위치 정보 ──
         public int X { get; set; }
