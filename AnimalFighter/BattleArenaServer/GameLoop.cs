@@ -205,6 +205,8 @@ namespace BattleArenaServer
         private List<RoundEvent> _events = new List<RoundEvent>();
         private string _leader = "";
         private DateTime _phaseEndsAt;        // 판 끝 시각 또는 쉬는 시간 끝 시각
+        private readonly List<ClientSession> _players = new();
+        private DateTime? _startAt;
 
         public int  RoundNo => _roundNo;
         public bool InRound => _inRound;
@@ -239,7 +241,7 @@ namespace BattleArenaServer
             Console.WriteLine($"[게임] 한 판 {RoundSeconds}초 · 쉬는 시간 {BREAK_SECONDS}초");
             Console.WriteLine();
 
-            StartRound(GameServer.Instance.GetSessions());
+            Console.WriteLine("[대기] 로그인한 사람이 2명 이상이면 시작합니다.");
 
             while (true)
             {
@@ -255,17 +257,17 @@ namespace BattleArenaServer
                 IntakeInputs();
 
                 // 2. 각 줄에서 하나씩 꺼내 걸음을 옮긴다
-                StepPlayers(sessions);
+                StepPlayers(_players);
 
                 // 3. 게임 로직 — 판이 진행 중일 때만
                 if (_inRound)
                 {
                     if (_tick % SPAWN_TICKS == 0) SpawnItem();
-                    await CheckPickupsAsync(sessions);
+                    await CheckPickupsAsync(_players);
                 }
 
                 // 4. 알리기
-                await BroadcastAsync(sessions);
+                await BroadcastAsync(_players);
             }
         }
 
@@ -274,10 +276,34 @@ namespace BattleArenaServer
         // ═══════════════════════════════════════
         private void UpdateRound(List<ClientSession> sessions)
         {
-            if (DateTime.Now < _phaseEndsAt) return;
+            var now = DateTime.Now;
+            if (_inRound)
+            {
+                _players.RemoveAll(s => !sessions.Contains(s));
+                if (_players.Count < 2 || now >= _phaseEndsAt)
+                {
+                    EndRound(_players);
+                    _players.Clear();
+                }
+                return;
+            }
 
-            if (_inRound) EndRound(sessions);
-            else          StartRound(sessions);
+            if (now < _phaseEndsAt) return;
+            var waiting = sessions.FindAll(s => s.ReadyForRound);
+            if (waiting.Count < 2)
+            {
+                _startAt = null;
+                return;
+            }
+
+            // 세 번째, 네 번째 사람도 첫 판에 들어올 수 있게 잠시 기다린다.
+            _startAt ??= now.AddSeconds(2);
+            if (waiting.Count < 4 && now < _startAt.Value) return;
+            _startAt = null;
+            waiting.Sort((a, b) => a.LastRound != b.LastRound
+                ? a.LastRound.CompareTo(b.LastRound) : a.PlayerId.CompareTo(b.PlayerId));
+            _players.AddRange(waiting.GetRange(0, Math.Min(4, waiting.Count)));
+            StartRound(_players);
         }
 
         private void StartRound(List<ClientSession> sessions)
@@ -288,11 +314,16 @@ namespace BattleArenaServer
             _phaseEndsAt    = _roundStartedAt.AddSeconds(RoundSeconds);
 
             // 점수와 맵을 새로
+            _pending.Clear();
             _items.Clear();
             _events = new List<RoundEvent>();
             _leader = "";
-            foreach (var s in sessions)
+            for (int i = 0; i < sessions.Count; i++)
             {
+                var s = sessions[i];
+                s.LastRound = _roundNo;
+                s.X = i % 2 == 0 ? 3 : MAP_W - 4;
+                s.Y = i < 2 ? MAP_H / 2 : 2;
                 s.Score = 0;
                 s.Coins = 0;
                 s.Gems  = 0;
@@ -300,11 +331,12 @@ namespace BattleArenaServer
 
             Console.WriteLine($"[판] {_roundNo}판 시작 ({RoundSeconds}초)");
 
-            GameServer.Instance.Broadcast(new RoundStartPacket
+            var start = new RoundStartPacket
             {
                 RoundNo = _roundNo,
                 Seconds = RoundSeconds,
-            });
+            };
+            foreach (var s in sessions) _ = s.SendAsync(start);
 
             _ = BroadcastScoreAsync(sessions);
         }
@@ -319,8 +351,8 @@ namespace BattleArenaServer
             _items.Clear();
 
             // ── 순위 : 점수 높은 순, 같으면 먼저 접속한 순 ──
-            //   UdpEndPoint 가 있는 사람 = 실제로 게임 화면에 들어온 사람
-            var players = sessions.FindAll(s => s.UdpEndPoint != null);
+            // 움직이지 않은 참가자도 결과에 포함한다.
+            var players = new List<ClientSession>(sessions);
             players.Sort((a, b) => b.Score != a.Score ? b.Score.CompareTo(a.Score)
                                                       : a.PlayerId.CompareTo(b.PlayerId));
 
@@ -334,12 +366,13 @@ namespace BattleArenaServer
             Console.WriteLine($"[판] {_roundNo}판 끝 — {players.Count}명 · " +
                               (players.Count > 0 ? $"1위 {players[0].Nickname} {players[0].Score}점" : "참가자 없음"));
 
-            GameServer.Instance.Broadcast(new RoundEndPacket
+            var end = new RoundEndPacket
             {
                 RoundNo   = _roundNo,
                 Board     = board.ToString(),
                 NextInSec = BREAK_SECONDS,
-            });
+            };
+            foreach (var s in players) _ = s.SendAsync(end);
 
             // ═══════════════════════════════════════
             // [8주차 TODO 7 · 완성] 판 결과를 저장 큐에 넣기
@@ -421,26 +454,6 @@ namespace BattleArenaServer
             Console.ResetColor();
         }
 
-        /// <summary>
-        /// 막 들어온 사람에게 지금 판 상황을 알려 줍니다
-        ///
-        /// 판 도중에 들어오면 남은 시간만큼만 플레이합니다.
-        /// 쉬는 시간에 들어오면 다음 판 시작 신호를 기다립니다.
-        /// </summary>
-        public async Task SendRoundInfoAsync(ClientSession s)
-        {
-            if (!_inRound) return;
-
-            int remain = (int)Math.Ceiling((_phaseEndsAt - DateTime.Now).TotalSeconds);
-            if (remain < 1) return;
-
-            await s.SendAsync(new RoundStartPacket
-            {
-                RoundNo = _roundNo,
-                Seconds = remain,
-            });
-        }
-
         /// <summary>통계 출력용 — 지금 판의 남은 시간</summary>
         public int RemainSeconds =>
             Math.Max(0, (int)Math.Ceiling((_phaseEndsAt - DateTime.Now).TotalSeconds));
@@ -488,6 +501,7 @@ namespace BattleArenaServer
                     continue;
                 }
                 s.LastSeq = cmd.Seq;
+                if (!_players.Contains(s)) continue;
 
                 // ── 검사 4 : 한 걸음 거리인가 ──
                 if (Math.Abs(cmd.Dx) > 1 || Math.Abs(cmd.Dy) > 1)

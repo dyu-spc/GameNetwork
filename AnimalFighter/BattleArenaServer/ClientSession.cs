@@ -15,6 +15,8 @@ namespace BattleArenaServer
     {
         public int    PlayerId { get; private set; }
         public string Nickname { get; private set; } = "Unknown";
+        public volatile bool ReadyForRound;
+        public int LastRound;
 
         // ── 5주차 추가 : 위치 정보 ──
         public int X { get; set; }
@@ -255,8 +257,8 @@ namespace BattleArenaServer
                 BestScore = BestScore,
             });
 
-            // 판이 진행 중이면 남은 시간을 알려 줍니다
-            await GameServer.Instance.Loop.SendRoundInfoAsync(this);
+            // 손님도 환영 메시지를 받은 뒤부터 참가할 수 있다.
+            ReadyForRound = true;
 
             // 2. 다른 사람들에게 입장 알림
             GameServer.Instance.Broadcast(new NoticePacket
