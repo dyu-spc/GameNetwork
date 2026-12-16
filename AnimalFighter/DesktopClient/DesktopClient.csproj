@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <AssemblyName>AnimalFighter</AssemblyName>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- W10 네트워크 소스는 Unity와 Windows 클라이언트에서 함께 쓴다. -->
+    <Compile Include="../BattleArenaClient_v5/Assets/Scripts/NetworkClient.cs" Link="W10/NetworkClient.cs" />
+    <Compile Include="../BattleArenaClient_v5/Assets/Scripts/UdpNetworkClient.cs" Link="W10/UdpNetworkClient.cs" />
+  </ItemGroup>
+</Project>
