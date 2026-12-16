@@ -20,7 +20,7 @@ sealed class MatchView
     public long Ends { get; private set; }
     public string Hint { get; private set; } = "";
     public long NoticeUntil { get; private set; }
-    public long WarningUntil { get; private set; }
+    long warningUntil;
     public Dictionary<int, Player> Players { get; } = new();
     public Dictionary<int, long> Hits { get; } = new();
     public List<RemotePlayer> Positions { get; private set; } = new();
@@ -32,6 +32,20 @@ sealed class MatchView
     public int FaceX { get; private set; }
     public int FaceY { get; private set; }
     public long FlashUntil { get; private set; }
+
+    public int DropSeconds(long now) => (int)Math.Max(0, (warningUntil - now + 999) / 1000);
+
+    // 대각선 이동도 한 칸이다. 예고 칸과 바로 이웃한 칸까지 획득 범위에 들어간다.
+    public string DropHint(RemoteItem preview, long now)
+    {
+        int seconds = DropSeconds(now);
+        string text = seconds > 0 ? $"{seconds}초 뒤 아이템 등장" : "곧 아이템 등장";
+        var pos = Positions.Find(p => p.PlayerId == Id);
+        if (!CanPlay || pos == null) return text;
+        int dx = Math.Abs(preview.X - pos.X), dy = Math.Abs(preview.Y - pos.Y);
+        int steps = Math.Max(dx, dy) - 1;
+        return text + (steps <= 0 ? "   ·   획득 범위 안에 있습니다" : $"   ·   노란 영역까지 {steps}칸");
+    }
 
     public async Task Join(string name)
     {
@@ -106,9 +120,13 @@ sealed class MatchView
                 Scene = Scene.Waiting;
                 break;
             case 12:
+                if (Field("Message").StartsWith("3초 뒤 ("))
+                {
+                    warningUntil = now + 3000;
+                    break;
+                }
                 Hint = Field("Message");
                 NoticeUntil = now + 3000;
-                if (Hint.StartsWith("3초")) WarningUntil = NoticeUntil;
                 break;
             case 30:
                 if (now < NoticeUntil && Hint.Contains("역전 기회")) break;
@@ -137,7 +155,7 @@ sealed class MatchView
                 Extra = Scene == Scene.Match && Number("RoundNo") == Round;
                 Round = Number("RoundNo");
                 Ends = now + Number("Seconds") * 1000L;
-                NoticeUntil = WarningUntil = 0;
+                NoticeUntil = warningUntil = 0;
                 if (!Extra)
                 {
                     Players.Clear();

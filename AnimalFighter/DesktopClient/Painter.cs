@@ -113,21 +113,27 @@ sealed class Painter : IDisposable
             a.Box(28,102,904,6,0xff684a); a.Box(28,652,904,6,0xff684a);
             a.Box(26,105,6,550,0xff684a); a.Box(928,105,6,550,0xff684a);
         }
+        var preview = !m.Extra ? m.Items.Find(it => it.Type == 3) : null;
+        if (preview != null)
+        {
+            int x=X(preview.X), y=Y(preview.Y);
+            int seconds=m.DropSeconds(now);
+            a.Box(x-66,y-66,132,132,Gold,42);
+            foreach(int sx in new[]{-1,1})
+            foreach(int sy in new[]{-1,1})
+            {
+                a.Box(x+(sx<0?-66:48),y+(sy<0?-66:62),18,4,Gold);
+                a.Box(x+(sx<0?-66:62),y+(sy<0?-66:48),4,18,Gold);
+            }
+            int r=17+(int)(2*Math.Sin(now/100d));
+            a.Plate(x-r,y-r,2*r,2*r,Gold,4);
+            a.Text(seconds>0?seconds.ToString():"!",x-20,y-22,40,42,25,Ink);
+        }
         foreach(var it in m.Items)
         {
             int x=X(it.X), y=Y(it.Y);
-            if (it.Type==3)
-            {
-                int r=16+(int)(3*Math.Sin(now/100d));
-                a.Box(x-r,y-r,2*r,2*r,Gold,85);
-                foreach(int sign in new[]{-1,1})
-                {
-                    a.Box(x-r,y+sign*r-1,2*r,3,Gold);
-                    a.Box(x+sign*r-1,y-r,3,2*r,Gold);
-                }
-                a.Text(now < m.WarningUntil ? ((m.WarningUntil-now+999)/1000).ToString() : "?",x-20,y-22,40,42,27,Paper);
-            }
-            else if (it.Type==2)
+            if (it.Type==3) continue;
+            if (it.Type==2)
             {
                 a.Oval(x-14,y-14,28,28,0xff7d42,85);
                 a.Plate(x-8,y-8,16,16,0xfc622e,4);
@@ -180,7 +186,9 @@ sealed class Painter : IDisposable
         }
         string footer=m.Extra?"서든데스   •   연사 간격 절반, 탄속 1.5배":"이동  WASD / 방향키        발사  SPACE        나가기  ESC";
         if (!m.CanPlay) footer="탈락했습니다. 남은 경기를 관전 중입니다.";
-        if (now<m.NoticeUntil) footer=m.Hint;
-        a.Text(footer,12,676,936,50,21,now<m.NoticeUntil?Gold:tone);
+        bool notice=now<m.NoticeUntil;
+        if (preview!=null) footer=m.DropHint(preview,now);
+        if (notice) footer=m.Hint;
+        a.Text(footer,12,676,936,50,21,notice||preview!=null?Gold:tone);
     }
 }
