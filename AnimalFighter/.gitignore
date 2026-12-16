@@ -1,0 +1,29 @@
+# 빌드 결과
+bin/
+obj/
+.vs/
+*.user
+
+# Unity
+BattleArenaClient_v5/Library/
+BattleArenaClient_v5/Temp/
+BattleArenaClient_v5/Logs/
+BattleArenaClient_v5/UserSettings/
+
+# ★ DB 비밀번호가 들어 있는 파일 — 절대 올리지 않습니다
+dbsettings.json
+
+# 로컬 실습 예제 및 개인 제출 자료
+/Database/
+/SqlLab/
+/RedisLab/
+/MongoLab/
+/CheatClient/
+/W10_README.md
+/첫실습.md
+/prompts.md
+/local/
+*.zip
+*.log
+.env
+.env.*

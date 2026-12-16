@@ -1,0 +1,5 @@
+{
+  "ConnectionString": "Server=127.0.0.1;Port=3306;Database=battlearena_game;User ID=ba_server;Password=;Connection Timeout=3;",
+  "Redis": "127.0.0.1:6379",
+  "Mongo": "mongodb://127.0.0.1:27017/?serverSelectionTimeoutMS=3000"
+}
